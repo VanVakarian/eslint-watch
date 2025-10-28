@@ -10,74 +10,94 @@ import { existsSync } from 'fs';
 import { platform } from 'os';
 import { watch } from 'fs';
 
-const watchDir = process.cwd();
-const filesToLint = [];
-const isLinux = platform() === 'linux';
-const watchers = new Set();
-let watchedDirsCount = 0;
+const MAX_CONCURRENT_LINTS = 10;
 
 const DIRS_IGNORE = [
   'node_modules',
-  '.git',
   '.angular',
+  '.git',
   'dist',
 ];
+
+const watchDir = process.cwd();
+const isLinux = platform() === 'linux';
+const activeProcesses = new Map();
+const watchers = new Set();
+let watchedDirsCount = 0;
 
 async function checkIfEslintAvailable() {
   const eslintConfigPath = join(watchDir, 'eslint.config.js');
 
   if (!existsSync(eslintConfigPath)) {
-    console.error('❌ Error: eslint.config.js not found');
+    console.error('❌ Error: eslint.config.js not found\n');
     process.exit(1);
   }
 }
 
+function lintFile(file) {
+  const processInfo = activeProcesses.get(file);
 
-function addToQueue(file) {
-  if (filesToLint.includes(file)) {
+  if (processInfo) {
+    if (!processInfo.isToLintAgain) {
+      processInfo.isToLintAgain = true;
+    }
     return;
-  };
-
-  filesToLint.push(file);
-
-  if (filesToLint.length === 1) {
-    processQueue();
-  }
-}
-
-function processQueue() {
-  if (filesToLint.length === 0) {
-    return;
-  };
-
-  if (filesToLint.length > 1) {
-    console.log(`[${filesToLint.length - 1} file(s) remaining in queue]`);
   }
 
-  const file = filesToLint[0];
-  console.log(`linting: ${basename(file)}`);
+  if (activeProcesses.size >= MAX_CONCURRENT_LINTS) {
+    console.log(`⏸️  Skipping ${basename(file)} (too many active lints: ${activeProcesses.size})\n`);
+    return;
+  }
+
+  const fileName = basename(file);
+  console.log(`🔄 linting: ${fileName}\n`);
+
   const startTime = Date.now();
   const eslint = spawn('npx', ['eslint', '--quiet', file], {
-    stdio: 'inherit',
-    shell: true // for Windows compatibility
+    shell: true
   });
+
+  let output = '';
+
+  eslint.stdout?.on('data', (data) => {
+    output += data.toString();
+  });
+
+  eslint.stderr?.on('data', (data) => {
+    output += data.toString();
+  });
+
+  activeProcesses.set(file, { eslint, startTime, isToLintAgain: false });
 
   eslint.on('close', (code) => {
     const duration = ((Date.now() - startTime) / 1000).toFixed(2);
+
     console.log(code === 0
-      ? `✅ OK (${duration}s)\n`
-      : `❌ Issues found (${duration}s)\n`
+      ? `✅ ${fileName} OK (${duration}s)\n`
+      : `❌ ${fileName} Issues found (${duration}s)`
     );
 
-    filesToLint.shift();
-    processQueue();
+    if (output.trim()) {
+      console.log(`${output.trim()}\n`);
+    }
+
+    const shouldLintAgain = activeProcesses.get(file)?.isToLintAgain;
+    activeProcesses.delete(file);
+
+    if (shouldLintAgain) {
+      lintFile(file);
+    }
   });
 
   eslint.on('error', (err) => {
-    console.error(`ESLint error:`, err.message);
+    console.error(`❌ ESLint error for ${fileName}: ${err.message}\n`);
 
-    filesToLint.shift();
-    processQueue();
+    const shouldLintAgain = activeProcesses.get(file)?.isToLintAgain;
+    activeProcesses.delete(file);
+
+    if (shouldLintAgain) {
+      lintFile(file);
+    }
   });
 }
 
@@ -91,7 +111,7 @@ function handleFileChange(filename) {
   }
 
   const fullPath = resolve(watchDir, filename);
-  addToQueue(fullPath);
+  lintFile(fullPath);
 }
 
 async function watchDirectoryRecursive(dir) {
@@ -111,7 +131,7 @@ async function watchDirectoryRecursive(dir) {
 
       if (filename.endsWith('.ts') && !filename.endsWith('.spec.ts')) {
         if (eventType === 'change') {
-          addToQueue(fullPath);
+          lintFile(fullPath);
         }
       }
 
@@ -138,14 +158,14 @@ async function watchDirectoryRecursive(dir) {
 
 async function startLinuxWatcher() {
   await checkIfEslintAvailable();
-  console.log(`👀 ESLint Watcher started (Linux mode)`);
+  console.log(`👀 ESLint Watcher started (Linux mode)\n`);
   await watchDirectoryRecursive(watchDir);
-  console.log(`🗂️ Watching ${watchedDirsCount} directories`);
+  console.log(`🗂️ Watching ${watchedDirsCount} directories\n`);
 }
 
 function startWatcher() {
   checkIfEslintAvailable().then(() => {
-    console.log(`👀 ESLint Watcher started`);
+    console.log(`👀 ESLint Watcher started\n`);
 
     try {
       const watcher = watch(watchDir, { recursive: true }, (eventType, filename) => {
@@ -155,11 +175,11 @@ function startWatcher() {
       });
 
       watcher.on('error', (error) => {
-        console.error('Watcher error:', error.message);
+        console.error(`Watcher error: ${error.message}\n`);
       });
 
     } catch (error) {
-      console.error('Failed to start:', error.message);
+      console.error(`Failed to start: ${error.message}\n`);
       process.exit(1);
     }
   });

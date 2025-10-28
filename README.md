@@ -30,19 +30,20 @@ The watcher will automatically lint any `.ts` file when you save it (excludes `.
 
 ```
 👀 ESLint Watcher started
-linting: app.ts
-✅ OK (0.43s)
+🔍 linting: app.ts
+✅ app.ts OK (0.43s)
 
-linting: user.service.ts
-❌ Issues found (0.52s)
+🔍 linting: user.service.ts
+❌ user.service.ts Issues found (0.52s)
+/path/to/user.service.ts
+  15:3  error  Unexpected console statement  no-console
 ```
 
 ## How It Works
 
 - Monitors your project directory for changes
-- When a `.ts` file is modified, it automatically runs ESLint on that file
-- Queues multiple changes to avoid overwhelming the system
-- Ignores `node_modules`, `.git`, `dist`, and test files (Configurable)
+- Runs ESLint on modified `.ts` files in parallel (up to 10 concurrent processes)
+- Ignores `node_modules`, `.git`, `dist`, and test files
 
 ## Stop Watching
 
