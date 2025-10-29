@@ -7,6 +7,7 @@ A simple file watcher that automatically runs ESLint on changed TypeScript files
 - Node.js
 - ESLint installed in your project (`npm install eslint`)
 - `eslint.config.js` in your project root
+- `npm run lint` script configured in `package.json`
 
 ## Usage
 
@@ -26,6 +27,12 @@ node ../eslint-watch.js
 
 The watcher will automatically lint any `.ts` file when you save it (excludes `.spec.ts` test files).
 
+## Keyboard Controls
+
+- **Enter** — Run full project lint (`npm run lint -- --quiet`)
+- **Esc** — Cancel running full lint
+- **Ctrl+C** — Stop watcher
+
 ## Example Output
 
 ```
@@ -43,8 +50,5 @@ The watcher will automatically lint any `.ts` file when you save it (excludes `.
 
 - Monitors your project directory for changes
 - Runs ESLint on modified `.ts` files in parallel (up to 10 concurrent processes)
-- Ignores `node_modules`, `.git`, `dist`, and test files
-
-## Stop Watching
-
-Press `Ctrl+C` to stop the watcher.
+- Full project lint output is buffered to avoid mixing with individual file results
+- Ignores `node_modules`, `.git`, `.angular`, `dist`, and test files

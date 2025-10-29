@@ -9,6 +9,7 @@ import { spawn } from 'child_process';
 import { existsSync } from 'fs';
 import { platform } from 'os';
 import { watch } from 'fs';
+import readline from 'readline';
 
 const MAX_CONCURRENT_LINTS = 10;
 
@@ -24,6 +25,90 @@ const isLinux = platform() === 'linux';
 const activeProcesses = new Map();
 const watchers = new Set();
 let watchedDirsCount = 0;
+let isFullLintRunning = false;
+let fullLintProcess = null;
+let fullLintOutput = '';
+
+function lintFullProject() {
+  if (isFullLintRunning) {
+    console.log('⏸️ Full lint is already running, skipping...\n');
+    return;
+  }
+
+  isFullLintRunning = true;
+  fullLintOutput = '';
+  console.log('🚀 Running full project lint... (Press Esc to cancel)\n');
+
+  const startTime = Date.now();
+  fullLintProcess = spawn('npm', ['run', 'lint', '--', '--quiet'], {
+    shell: true
+  });
+
+  fullLintProcess.stdout?.on('data', (data) => {
+    fullLintOutput += data.toString();
+  });
+
+  fullLintProcess.stderr?.on('data', (data) => {
+    fullLintOutput += data.toString();
+  });
+
+  fullLintProcess.on('close', (code) => {
+    const duration = ((Date.now() - startTime) / 1000).toFixed(2);
+
+    if (code === null) {
+      console.log(`⛔ Full project lint cancelled\n`);
+    } else {
+      if (fullLintOutput.trim()) {
+        console.log(fullLintOutput);
+      }
+
+      console.log(code === 0
+        ? `✅ Full project lint completed (${duration}s)\n`
+        : `❌ Full project lint found issues (${duration}s)\n`
+      );
+    }
+
+    isFullLintRunning = false;
+    fullLintProcess = null;
+    fullLintOutput = '';
+  });
+
+  fullLintProcess.on('error', (err) => {
+    console.error(`❌ Error running full lint: ${err.message}\n`);
+    isFullLintRunning = false;
+    fullLintProcess = null;
+    fullLintOutput = '';
+  });
+}
+
+function cancelFullLint() {
+  if (isFullLintRunning && fullLintProcess) {
+    fullLintProcess.kill('SIGTERM');
+  }
+}
+
+function setupKeyboardListener() {
+  readline.emitKeypressEvents(process.stdin);
+
+  if (process.stdin.isTTY) {
+    process.stdin.setRawMode(true);
+  }
+
+  process.stdin.on('keypress', (str, key) => {
+    if (key.name === 'return') {
+      lintFullProject();
+    }
+
+    if (key.name === 'escape') {
+      cancelFullLint();
+    }
+
+    if (key.ctrl && key.name === 'c') {
+      console.log('\n✋ Stopping watcher...');
+      process.exit(0);
+    }
+  });
+}
 
 async function checkIfEslintAvailable() {
   const eslintConfigPath = join(watchDir, 'eslint.config.js');
@@ -45,7 +130,7 @@ function lintFile(file) {
   }
 
   if (activeProcesses.size >= MAX_CONCURRENT_LINTS) {
-    console.log(`⏸️  Skipping ${basename(file)} (too many active lints: ${activeProcesses.size})\n`);
+    console.log(`⏸️ Skipping ${basename(file)} (too many active lints: ${activeProcesses.size})\n`);
     return;
   }
 
@@ -125,7 +210,7 @@ async function watchDirectoryRecursive(dir) {
     const watcher = watch(dir, (eventType, filename) => {
       if (!filename) {
         return;
-      };
+      }
 
       const fullPath = join(dir, filename);
 
@@ -136,11 +221,13 @@ async function watchDirectoryRecursive(dir) {
       }
 
       if (eventType === 'rename') {
-        stat(fullPath).then(stats => {
-          if (stats.isDirectory() && !shouldIgnore(filename)) {
-            watchDirectoryRecursive(fullPath);
-          }
-        }).catch();
+        stat(fullPath)
+          .then(stats => {
+            if (stats.isDirectory() && !shouldIgnore(filename)) {
+              watchDirectoryRecursive(fullPath);
+            }
+          })
+          .catch();
       }
     });
 
@@ -152,7 +239,7 @@ async function watchDirectoryRecursive(dir) {
         await watchDirectoryRecursive(join(dir, entry.name));
       }
     }
-  } catch (e) {
+  } catch {
   }
 }
 
@@ -161,11 +248,15 @@ async function startLinuxWatcher() {
   console.log(`👀 ESLint Watcher started (Linux mode)\n`);
   await watchDirectoryRecursive(watchDir);
   console.log(`🗂️ Watching ${watchedDirsCount} directories\n`);
+  console.log(`↩️  Press Enter to run full project lint, Esc to cancel\n`);
+  setupKeyboardListener();
 }
 
 function startWatcher() {
   checkIfEslintAvailable().then(() => {
     console.log(`👀 ESLint Watcher started\n`);
+    console.log(`↩️  Press Enter to run full project lint, Esc to cancel\n`);
+    setupKeyboardListener();
 
     try {
       const watcher = watch(watchDir, { recursive: true }, (eventType, filename) => {
