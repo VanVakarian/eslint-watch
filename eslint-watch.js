@@ -130,7 +130,7 @@ function lintFile(file) {
   }
 
   if (activeProcesses.size >= MAX_CONCURRENT_LINTS) {
-    console.log(`⏸️ Skipping ${basename(file)} (too many active lints: ${activeProcesses.size})\n`);
+    console.log(`⏸️  Skipping ${basename(file)} (too many active lints: ${activeProcesses.size})\n`);
     return;
   }
 
@@ -248,14 +248,14 @@ async function startLinuxWatcher() {
   console.log(`👀 ESLint Watcher started (Linux mode)\n`);
   await watchDirectoryRecursive(watchDir);
   console.log(`🗂️ Watching ${watchedDirsCount} directories\n`);
-  console.log(`↩️  Press Enter to run full project lint, Esc to cancel\n`);
+  console.log(`↩️  Press Enter to run full project lint\n`);
   setupKeyboardListener();
 }
 
 function startWatcher() {
   checkIfEslintAvailable().then(() => {
     console.log(`👀 ESLint Watcher started\n`);
-    console.log(`↩️  Press Enter to run full project lint, Esc to cancel\n`);
+    console.log(`↩️  Press Enter to run full project lint\n`);
     setupKeyboardListener();
 
     try {
